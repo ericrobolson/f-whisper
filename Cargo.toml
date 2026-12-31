@@ -1,0 +1,53 @@
+[package]
+name = "f-whisper"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+description = "Local dictation CLI and Rust client for whisper.cpp"
+repository = "https://github.com/ericrobolson/f-whisper"
+
+[features]
+default = ["cli"]
+cli = ["sync", "dep:clap", "dep:global-hotkey", "dep:ctrlc", "dep:winit", "dep:arboard", "dep:f-gamepad-sim", "dep:x11rb"]
+sync = ["runtime"]
+async = ["runtime", "dep:tokio"]
+runtime = ["dep:cpal", "dep:hound", "dep:reqwest", "reqwest/blocking", "dep:tempfile", "dep:sha2", "dep:serde"]
+
+[[bin]]
+name = "f-whisper"
+required-features = ["cli"]
+
+[dependencies]
+thiserror = "2"
+clap = { version = "4", features = ["derive", "env"], optional = true }
+global-hotkey = { version = "0.11", optional = true }
+ctrlc = { version = "3", features = ["termination"], optional = true }
+cpal = { version = "0.16", optional = true }
+hound = { version = "3", optional = true }
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "multipart"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+sha2 = { version = "0.10", optional = true }
+tempfile = { version = "3", optional = true }
+tokio = { version = "1", features = ["rt", "fs"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = { version = "0.30", optional = true }
+
+[dev-dependencies]
+anyhow = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+tempfile = "3"
+
+[[example]]
+name = "blocking"
+required-features = ["sync"]
+
+[[example]]
+name = "async"
+required-features = ["async"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+arboard = { version = "3.7", default-features = false, optional = true }
+x11rb = { version = "0.13", optional = true }
+f-gamepad-sim = { git = "https://github.com/ericrobolson/f-gamepad-sim", branch = "main", default-features = false, features = ["embedded", "window"], optional = true }

@@ -1,0 +1,20 @@
+name: Rust tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        features: ["", sync, async, "sync,async", cli, "cli,async"]
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev xvfb xauth libxtst6
+      - run: cargo test --locked --no-default-features --features "${{ matrix.features }}"
+      - if: runner.os == 'Linux' && matrix.features == 'cli'
+        run: |
+          timeout 25 xvfb-run -a python3 tests/daemon.py
+          xvfb-run -a cargo test --locked --bin f-whisper embedded_paste -- --ignored
