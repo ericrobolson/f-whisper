@@ -1,13 +1,18 @@
 use crate::{Config, Error, Result};
-use sha2::{Digest, Sha256};
-use std::{
-    env,
-    fs::{self, File},
-    io,
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+use f_core::{
+    artifacts::{Store, download, existing},
+    process::run,
 };
-use tempfile::{NamedTempFile, TempDir};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+use tempfile::TempDir;
+
+fn install_error(err: std::io::Error) -> Error {
+    Error::Install(err.to_string())
+}
 
 const VERSION: &str = "v1.9.6";
 const SOURCE_HASH: &str = "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445";
@@ -32,46 +37,6 @@ fn checksum(name: &str) -> Result<&'static str> {
     }
 }
 
-fn run(command: &mut Command) -> Result<()> {
-    let tool = command.get_program().to_string_lossy().into_owned();
-    let result = command
-        .stdout(Stdio::null())
-        .output()
-        .map_err(|e| Error::Install(format!("cannot run {tool}: {e}")))?;
-    if !result.status.success() {
-        return Err(Error::Install(format!(
-            "{tool} failed ({}): {}",
-            result.status,
-            String::from_utf8_lossy(&result.stderr).trim()
-        )));
-    }
-    Ok(())
-}
-
-fn download(dir: &Path, url: &str, expected: &str) -> Result<NamedTempFile> {
-    let mut tmp = NamedTempFile::new_in(dir)?;
-    run(Command::new("curl")
-        .args([
-            "-q",
-            "--proto",
-            "=https",
-            "-fsSL",
-            "--retry",
-            "2",
-            "--connect-timeout",
-            "20",
-            "-o",
-        ])
-        .arg(tmp.path())
-        .arg(url))?;
-    let mut hash = Sha256::new();
-    io::copy(&mut tmp, &mut hash)?;
-    if format!("{:x}", hash.finalize()) != expected {
-        return Err(Error::Install(format!("SHA-256 mismatch for {url}")));
-    }
-    Ok(tmp)
-}
-
 fn build(source: &Path, backend: &str) -> Result<PathBuf> {
     let build = source.join(format!("build-{backend}"));
     run(Command::new("cmake")
@@ -92,7 +57,8 @@ fn build(source: &Path, backend: &str) -> Result<PathBuf> {
         .arg(format!(
             "-DGGML_METAL={}",
             if backend == "metal" { "ON" } else { "OFF" }
-        )))?;
+        )))
+    .map_err(install_error)?;
     run(Command::new("cmake").arg("--build").arg(&build).args([
         "--target",
         "whisper-server",
@@ -100,7 +66,8 @@ fn build(source: &Path, backend: &str) -> Result<PathBuf> {
         "Release",
         "--parallel",
         "4",
-    ]))?;
+    ]))
+    .map_err(install_error)?;
     Ok(build.join("bin/whisper-server"))
 }
 
@@ -110,13 +77,15 @@ fn build_server(root: &Path, target: &Path) -> Result<()> {
         root,
         &format!("https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/{VERSION}"),
         SOURCE_HASH,
-    )?;
+    )
+    .map_err(install_error)?;
     run(Command::new("tar")
         .arg("-xzf")
         .arg(archive.path())
         .arg("-C")
         .arg(work.path())
-        .arg("--strip-components=1"))?;
+        .arg("--strip-components=1"))
+    .map_err(install_error)?;
     let backend = if cfg!(target_os = "macos") {
         "metal"
     } else if Command::new("nvcc")
@@ -143,56 +112,52 @@ fn build_server(root: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-fn existing(file: &Path) -> Result<PathBuf> {
-    if !file.is_file() {
-        return Err(Error::Install(format!("missing file {}", file.display())));
-    }
-    Ok(file.canonicalize()?)
-}
-
 /// Prepare the executable and model without starting a server or microphone.
 /// Returns the absolute executable and model paths.
 pub fn install(config: &Config) -> Result<(PathBuf, PathBuf)> {
-    let server = config.server_path.as_deref().map(existing).transpose()?;
-    let model = config.model_path.as_deref().map(existing).transpose()?;
+    let server = config
+        .server_path
+        .as_deref()
+        .map(existing)
+        .transpose()
+        .map_err(install_error)?;
+    let model = config
+        .model_path
+        .as_deref()
+        .map(existing)
+        .transpose()
+        .map_err(install_error)?;
     if let (Some(s), Some(m)) = (&server, &model) {
         return Ok((s.clone(), m.clone()));
     }
-    let hash = if model.is_none() {
-        Some(checksum(&config.model)?)
-    } else {
-        None
+    enum Model {
+        Local(PathBuf),
+        Managed(&'static str),
+    }
+    let model = match model {
+        Some(path) => Model::Local(path),
+        None => Model::Managed(checksum(&config.model)?),
     };
-    let root = config
-        .root
-        .clone()
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join("local-models")))
-        .ok_or_else(|| Error::Install("set HOME or Config.root".into()))?;
-    fs::create_dir_all(&root)?;
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(root.join(".f-whisper.lock"))?;
-    lock.lock()?;
+    let store = Store::lock(config.root.as_deref(), "f-whisper")?;
+    let root = store.root();
     let server = server.unwrap_or_else(|| {
         root.join("whisper.cpp")
             .join(VERSION)
             .join("bin/whisper-server")
     });
     if !server.is_file() {
-        build_server(&root, &server)?
+        build_server(root, &server)?
     }
-    let filename = format!("ggml-{}.bin", config.model);
-    let model = model.unwrap_or_else(|| root.join("whisper-models").join(&filename));
-    if let Some(hash) = hash
-        && !model.is_file()
-    {
-        fs::create_dir_all(root.join("whisper-models"))?;
-        let url = format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{filename}");
-        download(&root, &url, hash)?
-            .persist(&model)
-            .map_err(|e| e.error)?;
-    }
-    Ok((existing(&server)?, existing(&model)?))
+    let model = match model {
+        Model::Local(path) => path,
+        Model::Managed(hash) => {
+            let filename = format!("ggml-{}.bin", config.model);
+            let url =
+                format!("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{filename}");
+            store
+                .ensure(&Path::new("whisper-models").join(filename), &url, hash)
+                .map_err(install_error)?
+        }
+    };
+    Ok((existing(&server).map_err(install_error)?, model))
 }

@@ -628,6 +628,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "f-core"
+version = "0.1.0"
+source = "git+https://github.com/ericrobolson/f-core?rev=d5a0cd4a8d71921962ae4bccd4397ab20a241acb#d5a0cd4a8d71921962ae4bccd4397ab20a241acb"
+dependencies = [
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "f-gamepad-sim"
 version = "0.1.0"
 source = "git+https://github.com/ericrobolson/f-gamepad-sim?branch=main#451d7c758cf533da888df93841d7b4c0e5ebceb2"
@@ -650,12 +659,12 @@ dependencies = [
  "clap",
  "cpal",
  "ctrlc",
+ "f-core",
  "f-gamepad-sim",
  "global-hotkey",
  "hound",
  "reqwest",
  "serde",
- "sha2",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",

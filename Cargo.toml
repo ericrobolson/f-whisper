@@ -12,7 +12,7 @@ default = ["cli"]
 cli = ["sync", "dep:clap", "dep:global-hotkey", "dep:ctrlc", "dep:winit", "dep:arboard", "dep:f-gamepad-sim", "dep:x11rb"]
 sync = ["runtime"]
 async = ["runtime", "dep:tokio"]
-runtime = ["dep:cpal", "dep:hound", "dep:reqwest", "reqwest/blocking", "dep:tempfile", "dep:sha2", "dep:serde"]
+runtime = ["dep:cpal", "dep:hound", "dep:reqwest", "reqwest/blocking", "dep:tempfile", "dep:f-core", "dep:serde"]
 
 [[bin]]
 name = "f-whisper"
@@ -27,7 +27,7 @@ cpal = { version = "0.16", optional = true }
 hound = { version = "3", optional = true }
 reqwest = { version = "0.12.28", default-features = false, features = ["json", "multipart"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
-sha2 = { version = "0.10", optional = true }
+f-core = { git = "https://github.com/ericrobolson/f-core", rev = "d5a0cd4a8d71921962ae4bccd4397ab20a241acb", default-features = false, features = ["artifacts"], optional = true }
 tempfile = { version = "3", optional = true }
 tokio = { version = "1", features = ["rt", "fs"], optional = true }
 

@@ -85,6 +85,9 @@ The installer serializes updates, checks SHA-256 before publishing downloads
 and reuses existing files offline. To rebuild or redownload a damaged managed
 asset, remove that file and run `f-whisper install` again.
 
+Set `F_MODELS_DIR` to change the shared model directory. An explicit
+`--root`, `F_WHISPER_ROOT`, or Rust `Config.root` takes precedence.
+
 ```text
 ~/local-models/
 ├── whisper.cpp/v1.9.6/bin/whisper-server
